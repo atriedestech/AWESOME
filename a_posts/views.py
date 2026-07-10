@@ -1,7 +1,6 @@
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect, render, get_object_or_404
 from .models import Post
-from django.forms import ModelForm
-from django import forms
+from .forms import *
 from bs4 import BeautifulSoup
 import requests
 from django.contrib import messages
@@ -11,17 +10,8 @@ def home_view(request):
     posts = Post.objects.all()
     return render(request,'a_posts/home.html',{'posts':posts})
 
-class PostCreateForm(ModelForm):
-    class Meta:
-        model = Post
-        fields = ['url','body']
-        labels={
-            'body': 'Caption',
-        }
-        widgets = {
-            'body': forms.Textarea(attrs={'rows': 3,'placeholder': 'Write a caption...','class':'font1 text-4xl'}),
-            'url': forms.URLInput(attrs={'placeholder': 'Add url ...'}),
-        }
+
+
 
 def post_create_view(request):
     form = PostCreateForm()
@@ -36,22 +26,47 @@ def post_create_view(request):
                 website = requests.get(form.cleaned_data['url'], headers=headers)
                 sourcecode = BeautifulSoup(website.content, 'html.parser')
 
-                find_image = sourcecode.select('meta[content^="https://live.staticflickr.com/"]')
+                find_image = sourcecode.select('meta[property="og:image"]')
                 image = find_image[0]['content']
                 post.image = image
 
-                find_title = sourcecode.select('h1.photo-title')
-                title = find_title[0].text.strip()
+                find_title = sourcecode.select('meta[property="og:title"]')
+                title = find_title[0]['content']
                 post.title = title
                 
-                find_artist = sourcecode.select('a.owner-name')
-                artist = find_artist[0].text.strip()
+                find_artist = sourcecode.select('meta[property="og:description"]')
+                artist = find_artist[0]['content'].split('by')[1].strip() if 'by' in find_artist[0]['content'] else 'Unknown'
                 post.artist = artist
 
                 post.save()
                 return redirect('home')
             
-            except Exception:
-                messages.error(request, 'Please add a valid Flickr image url')
+            except Exception as e:
+                messages.error(request, f'Flickr error: {e}')
             
     return render(request, 'a_posts/post_create.html', {'form':form})
+
+
+def post_delete_view(request,pk):
+    post =Post.objects.get(id=pk)
+    if request.method == 'POST':
+        post.delete()
+        messages.success(request, 'Post deleted successfully')
+
+        return redirect('home')
+    return render(request, 'a_posts/post_delete.html',{'post':post})
+
+def post_edit_view(request,pk):
+    post = Post.objects.get(id=pk)
+    form = PostEditForm(instance=post)
+    if request.method == 'POST':
+        form = PostEditForm(request.POST, instance=post)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Post updated successfully')
+            return redirect('home') 
+    context ={
+        'form': form,
+        'post': post
+    }
+    return render(request, 'a_posts/post_edit.html', context)
